@@ -181,10 +181,28 @@
           </label>
         </div>
 
-        <div class="flex items-center gap-3 text-xs font-mono text-slate-300">
-          <span class="text-slate-400">Clock-Skew Offset:</span>
-          <input id="skewSlider" type="range" min="-15" max="15" value="0" step="1" class="w-32 sm:w-40 accent-cyan-400 cursor-pointer" />
-          <span id="skewValue" class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-300 min-w-[3.2rem] text-center">0m</span>
+        <div class="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-300">
+          <span class="text-slate-400">Clock-Skew:</span>
+          <select id="skewTargetSelect" class="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-cyan-300 font-semibold focus:outline-none cursor-pointer" title="Choose which source has clock drift">
+            <option value="ALL">All Sources</option>
+          </select>
+          <div class="flex flex-col items-center">
+            <input id="skewSlider" type="range" list="skewTicks" min="-60" max="60" value="0" step="1" class="w-36 sm:w-44 accent-cyan-400 cursor-pointer" title="Drag to adjust skew (double-click to reset to 0m)" />
+            <datalist id="skewTicks">
+              <option value="-60"></option>
+              <option value="-30"></option>
+              <option value="0" label="0"></option>
+              <option value="30"></option>
+              <option value="60"></option>
+            </datalist>
+            <div class="w-full flex justify-between text-[9px] text-slate-500 px-1 leading-none mt-0.5 select-none">
+              <span>-60</span>
+              <span class="text-cyan-400 font-bold">0</span>
+              <span>+60</span>
+            </div>
+          </div>
+          <span id="skewValue" class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-300 min-w-[3.4rem] text-center">0m</span>
+          <button id="btnResetSkew" type="button" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-[11px] cursor-pointer transition" title="Snap Clock-Skew back to 0m">0m</button>
         </div>
       </div>
     </section>
@@ -279,6 +297,7 @@
       criticalOnly: false,
       anomalyOnly: false,
       clockSkewMin: 0,
+      skewTarget: 'ALL',
       query: '',
       chart: null,
       highlightedBucketMs: null,
@@ -420,7 +439,12 @@
     }
 
     function getAdjustedMs(ev) {
-      const skewMs = state.clockSkewMin * 60 * 1000;
+      const normSrc = normalizeSourceCategory(ev.source);
+      const appliesSkew =
+        state.skewTarget === 'ALL' ||
+        normSrc === state.skewTarget ||
+        String(ev.source || '').toUpperCase() === state.skewTarget;
+      const skewMs = appliesSkew ? state.clockSkewMin * 60 * 1000 : 0;
       if (ev.isEpoch) {
         const offsetMin = getTzOffsetMinutes(state.caseTimezone, ev.tsMs);
         return ev.tsMs + offsetMin * 60000 + skewMs;
@@ -868,6 +892,29 @@
       });
     }
 
+    function renderSkewTargetOptions(allEvents) {
+      const select = document.getElementById('skewTargetSelect');
+      if (!select) return;
+      const baseTargets = ['ALL', 'PHYSICAL', 'AUTH', 'NETWORK', 'COMMS', 'WITNESS'];
+      const dynamicTargets = [...new Set(allEvents.map(e => normalizeSourceCategory(e.source)))]
+        .filter(s => !baseTargets.includes(s));
+      const targets = [...baseTargets, ...dynamicTargets];
+      const labels = {
+        ALL: 'All Sources',
+        PHYSICAL: 'Physical / CCTV / Badge',
+        AUTH: 'Auth / SSO',
+        NETWORK: 'Network / Firewall',
+        COMMS: 'Comms / Email',
+        WITNESS: 'Witness Notes',
+      };
+      if (!targets.includes(state.skewTarget)) {
+        state.skewTarget = 'ALL';
+      }
+      select.innerHTML = targets.map(t => `
+        <option value="${t}" ${state.skewTarget === t ? 'selected' : ''}>${labels[t] || t}</option>
+      `).join('');
+    }
+
     function renderChart(events) {
       const ctx = document.getElementById('activityChart');
       if (!ctx) return;
@@ -1101,6 +1148,7 @@
       renderUploadedSourcesUI();
       renderSourcePills(enrichedAll);
       renderSeverityPills();
+      renderSkewTargetOptions(enrichedAll);
       renderChart(enrichedAll);
 
       const container = document.getElementById('timelineContainer');
@@ -1329,11 +1377,24 @@
       state.criticalOnly = e.target.checked;
       render();
     });
-    document.getElementById('skewSlider').addEventListener('input', (e) => {
-      state.clockSkewMin = Number(e.target.value);
-      document.getElementById('skewValue').textContent = `${state.clockSkewMin > 0 ? '+' : ''}${state.clockSkewMin}m`;
+    document.getElementById('skewTargetSelect').addEventListener('change', (e) => {
+      state.skewTarget = e.target.value;
       render();
     });
+    function setClockSkew(val) {
+      state.clockSkewMin = val;
+      document.getElementById('skewSlider').value = val;
+      document.getElementById('skewValue').textContent = `${val > 0 ? '+' : ''}${val}m`;
+      render();
+    }
+    document.getElementById('skewSlider').addEventListener('input', (e) => {
+      let val = Number(e.target.value);
+      // Gentle magnetic snap to 0 when within ±1m
+      if (Math.abs(val) === 1) val = 0;
+      setClockSkew(val);
+    });
+    document.getElementById('skewSlider').addEventListener('dblclick', () => setClockSkew(0));
+    document.getElementById('btnResetSkew').addEventListener('click', () => setClockSkew(0));
 
     document.getElementById('btnShareCase').addEventListener('click', () => {
       downloadFile('chronotrace-case-bundle.json', JSON.stringify({ files: state.uploadedFiles, events: state.events, skewMin: state.clockSkewMin }, null, 2), 'application/json');
@@ -1370,7 +1431,7 @@
 
     document.getElementById('btnPrintPdf').addEventListener('click', () => {
       const nowStr = formatCaseTz24(Date.now());
-      const tzStr = `Timezone: ${state.caseTimezone} (${getCaseTzLabel()}) | Skew: ${state.clockSkewMin}m`;
+      const tzStr = `Timezone: ${state.caseTimezone} (${getCaseTzLabel()}) | Skew (${state.skewTarget}): ${state.clockSkewMin}m`;
       document.getElementById('printTimestamp').textContent = `Generated: ${nowStr}`;
       document.getElementById('printTz').textContent = tzStr;
 
@@ -1526,6 +1587,7 @@
       state.criticalOnly = false;
       state.anomalyOnly = false;
       state.clockSkewMin = 0;
+      state.skewTarget = 'ALL';
       state.caseTimezone = 'Asia/Kolkata';
       state.tz = 'IST';
       document.getElementById('caseTimezoneSelect').value = 'Asia/Kolkata';
@@ -1533,6 +1595,7 @@
       document.getElementById('btnSortOrder').textContent = '↑ Oldest First (ASC)';
       document.getElementById('criticalOnlyCheckbox').checked = false;
       document.getElementById('anomalyOnlyCheckbox').checked = false;
+      document.getElementById('skewTargetSelect').value = 'ALL';
       document.getElementById('skewSlider').value = 0;
       document.getElementById('skewValue').textContent = '0m';
       document.querySelectorAll('.tz-btn').forEach(b => {
