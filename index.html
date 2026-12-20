@@ -1,0 +1,1560 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChronoTrace — Digital Crime Timeline Reconstructor</title>
+  <!-- Tailwind CSS & Chart.js CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #020617; color: #f8fafc; }
+    .font-mono { font-family: 'JetBrains Mono', monospace; }
+    .glass-card { background: rgba(15, 23, 42, 0.72); backdrop-filter: blur(12px); border: 1px solid rgba(51, 65, 85, 0.7); }
+    .critical-glow { box-shadow: 0 0 24px rgba(244, 63, 94, 0.18); }
+    @media print {
+      body { background: #ffffff !important; color: #0f172a !important; }
+      .print-bg-red { background: #fff1f2 !important; }
+      .no-print, #uploadModal, #sourcesModal, #inspectorDrawer, #inspectorBackdrop, #statusBanner { display: none !important; }
+      .print-only { display: block !important; }
+      .glass-card { background: #ffffff !important; border: 1px solid #cbd5e1 !important; box-shadow: none !important; }
+      * { color: #0f172a !important; }
+      .print-red { color: #be123c !important; border-color: #be123c !important; }
+    }
+    .print-only { display: none; }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <!-- Print-only header for PDF export -->
+  <div class="print-only p-6 border-b-2 border-slate-900 mb-6">
+    <div class="flex items-start justify-between">
+      <div>
+        <h1 class="text-2xl font-extrabold">ChronoTrace — Forensic Timeline Report</h1>
+        <p class="text-sm font-mono mt-1">HACKDAY 2.0 • Challenge ID: FOR02</p>
+      </div>
+      <div class="text-right text-xs font-mono">
+        <div class="font-bold text-rose-700 border border-rose-700 px-2 py-1 inline-block">SIMULATION / SYNTHETIC DATA ONLY</div>
+        <div id="printTimestamp" class="mt-2"></div>
+        <div id="printTz"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Navigation Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-indigo-600 flex items-center justify-center font-bold text-white">CT</div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold text-white">ChronoTrace</h1>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/15 text-amber-300 border border-amber-400/40">SIMULATION / SYNTHETIC DATA ONLY</span>
+          </div>
+          <p class="text-xs text-slate-400 font-mono">Digital Crime Timeline Reconstructor • FOR02</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-mono text-slate-300">
+          <span class="text-slate-400">Case TZ:</span>
+          <select id="caseTimezoneSelect" class="bg-transparent text-cyan-300 font-semibold focus:outline-none cursor-pointer">
+            <option value="Asia/Kolkata" class="bg-slate-900 text-slate-100">Asia/Kolkata (IST)</option>
+            <option value="UTC" class="bg-slate-900 text-slate-100">UTC</option>
+            <option value="America/New_York" class="bg-slate-900 text-slate-100">America/New_York</option>
+            <option value="Europe/London" class="bg-slate-900 text-slate-100">Europe/London</option>
+            <option value="Asia/Dubai" class="bg-slate-900 text-slate-100">Asia/Dubai</option>
+          </select>
+        </label>
+        <button id="btnLoadDemo" type="button" class="px-3.5 py-2 rounded-xl bg-cyan-500 text-slate-950 font-semibold text-xs sm:text-sm cursor-pointer hover:bg-cyan-400 transition">Load Demo Case</button>
+        <button id="btnOpenUpload" type="button" class="px-3.5 py-2 rounded-xl bg-indigo-500/20 text-indigo-200 border border-indigo-400/40 text-xs sm:text-sm cursor-pointer hover:bg-indigo-500/30 transition">Upload / Evidence</button>
+        <button id="btnShareCase" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-500/20 text-emerald-200 border border-emerald-400/40 text-xs cursor-pointer hover:bg-emerald-500/30 transition">Save Case Bundle</button>
+        <button id="btnExportBrief" type="button" class="px-3.5 py-2 rounded-xl bg-violet-500/20 text-violet-200 border border-violet-400/40 text-xs sm:text-sm cursor-pointer hover:bg-violet-500/30 transition">Export Brief</button>
+        <button id="btnPrintPdf" type="button" class="px-3.5 py-2 rounded-xl bg-rose-500/20 text-rose-200 border border-rose-400/40 text-xs sm:text-sm cursor-pointer hover:bg-rose-500/30 transition">Print PDF</button>
+        <button id="btnExportJson" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 text-slate-200 border border-slate-700 text-xs cursor-pointer hover:bg-slate-700 transition">JSON</button>
+        <button id="btnExportCsv" type="button" class="px-3.5 py-2 rounded-xl bg-slate-800 text-slate-200 border border-slate-700 text-xs cursor-pointer hover:bg-slate-700 transition">CSV</button>
+        <button id="btnReset" type="button" class="px-3.5 py-2 rounded-xl bg-slate-900 text-slate-400 border border-slate-700 text-xs cursor-pointer hover:text-white transition">Reset</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Status Banner -->
+    <div id="statusBanner" class="hidden rounded-xl px-4 py-2.5 text-xs sm:text-sm font-mono bg-cyan-500/10 border border-cyan-500/30 text-cyan-200 flex items-center justify-between gap-3">
+      <span id="statusText"></span>
+      <button type="button" onclick="document.getElementById('statusBanner').classList.add('hidden')" class="cursor-pointer">✕</button>
+    </div>
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div class="glass-card rounded-2xl p-4">
+        <div class="text-[11px] font-mono uppercase text-slate-400">Total Events</div>
+        <div id="kpiTotal" class="text-2xl sm:text-3xl font-extrabold text-white mt-1 font-mono">0</div>
+      </div>
+      <div id="kpiSourcesCard" class="glass-card rounded-2xl p-4 cursor-pointer hover:border-cyan-400/60 transition" title="Click to inspect all uploaded files & merged sources">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-mono uppercase text-slate-400">Sources Merged</span>
+          <span class="text-[10px] font-mono text-cyan-300">Inspect ↗</span>
+        </div>
+        <div id="kpiSources" class="text-2xl sm:text-3xl font-extrabold text-cyan-400 mt-1 font-mono">0</div>
+      </div>
+      <div class="glass-card rounded-2xl p-4 border-rose-500/40 critical-glow print-bg-red">
+        <div class="text-[11px] font-mono uppercase text-rose-400 print-red">Critical Flags</div>
+        <div id="kpiCritical" class="text-2xl sm:text-3xl font-extrabold text-rose-400 mt-1 font-mono print-red">0</div>
+      </div>
+      <div class="glass-card rounded-2xl p-4">
+        <div class="text-[11px] font-mono uppercase text-slate-400">Time Span</div>
+        <div id="kpiSpan" class="text-xl sm:text-2xl font-extrabold text-indigo-300 mt-1 font-mono">—</div>
+      </div>
+    </section>
+
+    <!-- Uploaded Evidence Sources Strip -->
+    <section class="glass-card rounded-2xl p-4 sm:p-5 no-print">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+        <div class="flex items-center gap-2">
+          <h2 class="text-xs sm:text-sm font-bold text-white uppercase tracking-wide font-mono">Uploaded Evidence Sources</h2>
+          <span id="uploadedSourcesCount" class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-slate-800 text-cyan-300 border border-slate-700">0 files</span>
+        </div>
+        <button id="btnManageSources" type="button" class="text-xs font-mono text-cyan-300 hover:underline cursor-pointer">View Merged Breakdown →</button>
+      </div>
+      <div id="uploadedSourcesList" class="flex flex-wrap gap-2 text-xs text-slate-400">
+        No files uploaded yet. Click <strong class="text-slate-200">Load Demo Case</strong> or <strong class="text-slate-200">Upload / Evidence</strong>.
+      </div>
+    </section>
+
+    <!-- Activity Spike Visualizer Chart -->
+    <section class="glass-card rounded-2xl p-4 sm:p-5">
+      <h2 class="text-sm sm:text-base font-bold text-white mb-3">Activity Spike Visualizer (5-min buckets)</h2>
+      <div class="relative w-full h-56 sm:h-64"><canvas id="activityChart"></canvas></div>
+    </section>
+
+    <!-- Critical Incident Window -->
+    <section id="criticalWindowSection" class="glass-card rounded-2xl p-4 sm:p-5 border-rose-500/50 critical-glow print-bg-red hidden">
+      <h2 class="text-sm sm:text-base font-bold text-rose-400 mb-3 print-red">Critical Incident Window — Piece-by-Piece Reconstruction</h2>
+      <div id="criticalStepsContainer" class="flex flex-col gap-3"></div>
+    </section>
+
+    <!-- Filter Chronology Section -->
+    <section id="filtersSection" class="glass-card rounded-2xl p-4 sm:p-5 space-y-4 no-print">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-mono uppercase tracking-wider text-slate-400">Filter Chronology</h2>
+        <span id="filteredCountLabel" class="text-xs font-mono text-cyan-300">0 events shown</span>
+      </div>
+
+      <div class="flex flex-col lg:flex-row lg:items-center gap-3">
+        <div class="relative flex-1 flex items-center">
+          <span class="absolute left-3.5 text-slate-400 text-sm pointer-events-none">🔍</span>
+          <input id="searchInput" type="text" placeholder="Filter chronology: IP, user, camera, fingerprint ID, keyword..." class="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-cyan-400" />
+        </div>
+        <button id="btnGoFilter" type="button" class="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-semibold text-xs sm:text-sm cursor-pointer hover:bg-cyan-400 transition">Go</button>
+        <div class="flex items-center gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800 w-full sm:w-56">
+          <button type="button" data-tz="IST" class="tz-btn flex-1 py-1.5 text-xs font-mono font-semibold rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 cursor-pointer">IST 24h</button>
+          <button type="button" data-tz="LOCAL" class="tz-btn flex-1 py-1.5 text-xs font-mono font-semibold rounded-lg text-slate-400 cursor-pointer">IST 12h</button>
+        </div>
+        <button id="btnSortOrder" type="button" class="px-3.5 py-2 rounded-xl bg-slate-900 text-slate-200 border border-slate-700 text-xs font-mono cursor-pointer whitespace-nowrap hover:border-slate-500 transition">↑ Oldest First (ASC)</button>
+      </div>
+
+      <!-- Source & Severity Pills -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-800/80">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[11px] font-mono uppercase text-slate-400 mr-1">SOURCE:</span>
+          <div id="sourcePills" class="flex flex-wrap items-center gap-1.5"></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[11px] font-mono uppercase text-slate-400 mr-1">SEVERITY:</span>
+          <div id="severityPills" class="flex flex-wrap items-center gap-1.5"></div>
+        </div>
+      </div>
+
+      <!-- Anomalies, Critical Only & Clock-Skew Offset -->
+      <div class="flex flex-wrap items-center justify-between gap-4 pt-1 border-t border-slate-800/80">
+        <div class="flex flex-wrap items-center gap-4">
+          <label class="inline-flex items-center gap-2 text-xs font-mono text-rose-300 cursor-pointer select-none px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30">
+            <input id="anomalyOnlyCheckbox" type="checkbox" class="rounded accent-rose-500" />
+            <span>Anomalies</span>
+          </label>
+          <label class="inline-flex items-center gap-2 text-xs font-mono text-slate-300 cursor-pointer select-none">
+            <input id="criticalOnlyCheckbox" type="checkbox" class="rounded accent-rose-500" />
+            <span>Critical only</span>
+          </label>
+        </div>
+
+        <div class="flex items-center gap-3 text-xs font-mono text-slate-300">
+          <span class="text-slate-400">Clock-Skew Offset:</span>
+          <input id="skewSlider" type="range" min="-15" max="15" value="0" step="1" class="w-32 sm:w-40 accent-cyan-400 cursor-pointer" />
+          <span id="skewValue" class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-300 min-w-[3.2rem] text-center">0m</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chronology Timeline Cards -->
+    <section class="space-y-3">
+      <div id="autoFlagsContainer" class="hidden flex flex-wrap gap-2"></div>
+      <div id="timelineContainer" class="space-y-3"></div>
+    </section>
+  </main>
+
+  <!-- Upload / Evidence Modal -->
+  <div id="uploadModal" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="glass-card rounded-2xl max-w-2xl w-full p-6 space-y-5 border border-slate-700 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-lg font-bold text-white">Upload Forensic Evidence</h3>
+          <p class="text-xs text-slate-400 font-mono">Supports .csv, .json, .txt, .log, and any other log file format.</p>
+        </div>
+        <button id="btnCloseUpload" type="button" class="text-slate-400 hover:text-white text-lg cursor-pointer">✕</button>
+      </div>
+
+      <div id="dropZone" class="border-2 border-dashed border-slate-700 hover:border-cyan-400 rounded-2xl p-6 text-center transition cursor-pointer bg-slate-950/60">
+        <div class="text-2xl mb-1">📂</div>
+        <p class="text-sm font-semibold text-white">Drop forensic log files here or click to browse</p>
+        <p class="text-xs text-slate-400 font-mono mt-1">Select multiple files at once or add them one by one</p>
+        <input id="fileInput" type="file" multiple class="hidden" />
+      </div>
+
+      <div>
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-mono uppercase text-slate-400">Attached Files (click ✕ to remove)</span>
+          <button id="btnClearAllFiles" type="button" class="text-xs font-mono text-rose-400 hover:underline cursor-pointer">Clear All</button>
+        </div>
+        <div id="modalFileList" class="space-y-2 text-xs font-mono text-slate-400">No files attached yet.</div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+        <button id="btnDoneUpload" type="button" class="px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 font-semibold text-sm cursor-pointer">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Merged Sources Breakdown Modal -->
+  <div id="sourcesModal" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="glass-card rounded-2xl max-w-2xl w-full p-6 space-y-4 border border-slate-700 max-h-[85vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-lg font-bold text-white">Merged Sources Breakdown</h3>
+          <p class="text-xs text-slate-400 font-mono">Every uploaded file, source category, size, and event count.</p>
+        </div>
+        <button id="btnCloseSourcesModal" type="button" class="text-slate-400 hover:text-white text-lg cursor-pointer">✕</button>
+      </div>
+      <div id="sourcesBreakdownList" class="space-y-2.5 text-xs font-mono"></div>
+    </div>
+  </div>
+
+  <!-- Inspector Drawer Backdrop & Panel -->
+  <div id="inspectorBackdrop" class="fixed inset-0 z-40 hidden bg-slate-950/70 backdrop-blur-xs no-print"></div>
+  <aside id="inspectorDrawer" class="fixed top-0 right-0 z-50 h-full w-full max-w-lg bg-slate-950 border-l border-slate-800 translate-x-full transition-transform duration-200 p-6 overflow-y-auto space-y-4 no-print">
+    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div>
+        <h3 class="text-base font-bold text-white">Raw Evidence Inspector</h3>
+        <p id="inspectorId" class="text-xs font-mono text-cyan-300"></p>
+      </div>
+      <button id="btnCloseInspector" type="button" class="text-slate-400 hover:text-white text-lg cursor-pointer">✕</button>
+    </div>
+    <div id="inspectorBody" class="space-y-3 text-xs font-mono"></div>
+  </aside>
+
+  <script>
+    // Synthetic demo events (FOR02)
+    const DEMO_EVENTS = [
+      { id: 'BADGE-01', ts: '2026-12-12 20:55:00', source: 'BADGE', actor: 'arjun.nair', action: 'Badge In — Kochi HQ Lobby', origin: 'Kochi, IN', severity: 'INFO', assumedTz: true },
+      { id: 'AUTH-01', ts: '2026-12-12 21:02:14', source: 'AUTH', actor: 'arjun.nair', action: 'SSO Login Success', origin: 'Kochi, IN', severity: 'INFO', assumedTz: false },
+      { id: 'AUTH-02', ts: '2026-12-12 21:18:40', source: 'AUTH', actor: 'arjun.nair', action: 'Privilege Escalation Request Approved', origin: 'Frankfurt, DE', severity: 'CRITICAL', assumedTz: false },
+      { id: 'NET-01', ts: '12-Dec-2026 09:25:10 PM', source: 'NETWORK', actor: '10.42.9.18', action: 'Firewall Blocked Outbound Port 4444', origin: 'Gateway-02', severity: 'WARNING', assumedTz: false },
+      { id: 'NET-02', ts: '12-Dec-2026 09:32:10 PM', source: 'NETWORK', actor: 'arjun.nair', action: 'Outbound TLS Spike / Archive Export', origin: 'Frankfurt, DE', severity: 'CRITICAL', assumedTz: false },
+      { id: 'COMMS-01', ts: '12-Dec-2026 09:40:00 PM', source: 'COMMS', actor: 'arjun.nair', action: 'External Share Link Generated', origin: 'Webmail', severity: 'WARNING', assumedTz: true },
+      { id: 'BADGE-02', ts: '2026-12-12 21:50:00', source: 'BADGE', actor: 'arjun.nair', action: 'Badge Out — Server Vault', origin: 'Kochi HQ', severity: 'INFO', assumedTz: true },
+    ];
+
+    // Global application state
+    const state = {
+      events: [],
+      uploadedFiles: [],
+      caseTimezone: 'Asia/Kolkata',
+      tz: 'IST',
+      source: 'ALL',
+      severity: 'ALL',
+      sortOrder: 'ASC',
+      criticalOnly: false,
+      anomalyOnly: false,
+      clockSkewMin: 0,
+      query: '',
+      chart: null,
+      highlightedBucketMs: null,
+    };
+
+    const TZ_SHORT_LABELS = {
+      'Asia/Kolkata': 'IST',
+      'UTC': 'UTC',
+      'America/New_York': 'EST/EDT',
+      'Europe/London': 'GMT/BST',
+      'Asia/Dubai': 'GST',
+    };
+
+    function getCaseTzLabel() {
+      return TZ_SHORT_LABELS[state.caseTimezone] || state.caseTimezone;
+    }
+
+    function getTzOffsetMinutes(timeZone, utcMs) {
+      const d = new Date(utcMs);
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      }).formatToParts(d);
+      const map = {};
+      for (const p of parts) {
+        if (p.type !== 'literal') map[p.type] = p.value;
+      }
+      const hour = map.hour === '24' ? '00' : map.hour;
+      const asUtc = Date.UTC(Number(map.year), Number(map.month) - 1, Number(map.day), Number(hour), Number(map.minute), Number(map.second));
+      return (asUtc - Math.floor(utcMs / 1000) * 1000) / 60000;
+    }
+
+    function extractExplicitOffsetMinutes(rawStr) {
+      const s = String(rawStr || '');
+      if (/\bUTC\b|\bGMT\b|\bZ\b/i.test(s)) return 0;
+      if (/\bIST\b/i.test(s)) return 330;
+      if (/\bGST\b/i.test(s)) return 240;
+      if (/\bEST\b/i.test(s)) return -300;
+      if (/\bEDT\b/i.test(s)) return -240;
+      if (/\bBST\b/i.test(s)) return 60;
+      const m = s.match(/([+-])(\d{2}):?(\d{2})(?!\d)/);
+      if (m) {
+        const sign = m[1] === '-' ? -1 : 1;
+        return sign * (Number(m[2]) * 60 + Number(m[3]));
+      }
+      return null;
+    }
+
+    function wallClockToStoredMs(year, month, day, hour, minute, second) {
+      return Date.UTC(year, month - 1, day, hour, minute, second);
+    }
+
+    function parseTimestamp(input, options = {}) {
+      const { defaultCaseTz = true, timeZone = state.caseTimezone } = options;
+      if (typeof input === 'number') {
+        const ms = input < 1e12 ? input * 1000 : input;
+        return { ms, assumedTz: false, isEpoch: true };
+      }
+      const raw = String(input || '').trim();
+      if (/^\d{10,13}$/.test(raw)) {
+        const n = Number(raw);
+        return { ms: n < 1e12 ? n * 1000 : n, assumedTz: false, isEpoch: true };
+      }
+
+      const explicitOffset = extractExplicitOffsetMinutes(raw);
+
+      const monMap = {
+        jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+        jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12
+      };
+      const logMatch = raw.match(/^\[?(\d{1,2})-([A-Za-z]{3})-(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?\]?(.*)$/i);
+      if (logMatch) {
+        const [, dd, monStr, yyyy, hhRaw, min, ss = '00', ampm, tail] = logMatch;
+        const mm = monMap[monStr.toLowerCase()];
+        if (mm) {
+          let hh = Number(hhRaw);
+          if (ampm) {
+            const upper = ampm.toUpperCase();
+            if (upper === 'PM' && hh < 12) hh += 12;
+            if (upper === 'AM' && hh === 12) hh = 0;
+          }
+          const tailOffset = extractExplicitOffsetMinutes(tail);
+          const offsetMin = tailOffset !== null ? tailOffset : explicitOffset;
+          if (offsetMin !== null) {
+            const trueUtcMs = Date.UTC(Number(yyyy), mm - 1, Number(dd), hh, Number(min), Number(ss)) - offsetMin * 60000;
+            const caseOffsetMin = getTzOffsetMinutes(timeZone, trueUtcMs);
+            return { ms: trueUtcMs + caseOffsetMin * 60000, assumedTz: false, isEpoch: false };
+          }
+          return {
+            ms: wallClockToStoredMs(Number(yyyy), mm, Number(dd), hh, Number(min), Number(ss)),
+            assumedTz: !defaultCaseTz,
+            isEpoch: false,
+          };
+        }
+      }
+
+      const ddmmyyyy = raw.match(/^(\d{2})\/(\d{2})\/(\d{4})[T\s](\d{2}):(\d{2})(?::(\d{2}))?(.*)$/);
+      if (ddmmyyyy) {
+        const [, dd, mm, yyyy, hh, min, ss = '00', rest] = ddmmyyyy;
+        const restOffset = extractExplicitOffsetMinutes(rest);
+        if (restOffset !== null) {
+          const trueUtcMs = Date.UTC(Number(yyyy), Number(mm) - 1, Number(dd), Number(hh), Number(min), Number(ss)) - restOffset * 60000;
+          const caseOffsetMin = getTzOffsetMinutes(timeZone, trueUtcMs);
+          return { ms: trueUtcMs + caseOffsetMin * 60000, assumedTz: false, isEpoch: false };
+        }
+        return {
+          ms: wallClockToStoredMs(Number(yyyy), Number(mm), Number(dd), Number(hh), Number(min), Number(ss)),
+          assumedTz: !defaultCaseTz,
+          isEpoch: false,
+        };
+      }
+
+      const isoNoOffset = raw.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/);
+      if (isoNoOffset) {
+        const [, yyyy, mm, dd, hh, min, ss = '00'] = isoNoOffset;
+        return {
+          ms: wallClockToStoredMs(Number(yyyy), Number(mm), Number(dd), Number(hh), Number(min), Number(Math.floor(Number(ss)))),
+          assumedTz: !defaultCaseTz,
+          isEpoch: false,
+        };
+      }
+
+      if (explicitOffset !== null) {
+        const parsed = Date.parse(raw);
+        if (!Number.isNaN(parsed)) {
+          const caseOffsetMin = getTzOffsetMinutes(timeZone, parsed);
+          return { ms: parsed + caseOffsetMin * 60000, assumedTz: false, isEpoch: false };
+        }
+      }
+
+      const fallbackParsed = Date.parse(raw);
+      return { ms: Number.isNaN(fallbackParsed) ? Date.now() : fallbackParsed, assumedTz: !defaultCaseTz, isEpoch: true };
+    }
+
+    function getAdjustedMs(ev) {
+      const skewMs = state.clockSkewMin * 60 * 1000;
+      if (ev.isEpoch) {
+        const offsetMin = getTzOffsetMinutes(state.caseTimezone, ev.tsMs);
+        return ev.tsMs + offsetMin * 60000 + skewMs;
+      }
+      return ev.tsMs + skewMs;
+    }
+
+    function formatCaseTz24(ms) {
+      const label = getCaseTzLabel();
+      return `${new Date(ms).toLocaleString('en-US', {
+        timeZone: 'UTC',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      })} ${label}`;
+    }
+
+    function formatHHMM(ms) {
+      return new Date(ms).toLocaleTimeString('en-US', {
+        timeZone: 'UTC',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+    }
+
+    function formatTs(ms) {
+      const label = getCaseTzLabel();
+      if (state.tz === 'LOCAL') {
+        return `${new Date(ms).toLocaleString('en-US', {
+          timeZone: 'UTC',
+          year: 'numeric',
+          month: 'short',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true,
+        })} ${label}`;
+      }
+      return formatCaseTz24(ms);
+    }
+
+    async function computeHash(obj) {
+      const str = JSON.stringify(obj);
+      try {
+        if (window.crypto && window.crypto.subtle) {
+          const buf = new TextEncoder().encode(str);
+          const hashBuf = await window.crypto.subtle.digest('SHA-256', buf);
+          return Array.from(new Uint8Array(hashBuf))
+            .map((b) => b.toString(16).padStart(2, '0'))
+            .join('')
+            .slice(0, 12);
+        }
+      } catch {
+        // Fallback hash
+      }
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return (h >>> 0).toString(16).padStart(8, '0');
+    }
+
+    function showStatus(msg) {
+      const banner = document.getElementById('statusBanner');
+      const text = document.getElementById('statusText');
+      if (banner && text) {
+        text.textContent = msg;
+        banner.classList.remove('hidden');
+      }
+    }
+
+    function normalizeSourceCategory(src) {
+      const s = String(src || '').toUpperCase();
+      if (['BADGE', 'PHYSICAL', 'CCTV', 'DOOR'].includes(s)) return 'PHYSICAL';
+      if (['AUTH', 'LOGIN', 'IAM', 'SSO'].includes(s)) return 'AUTH';
+      if (['FIREWALL', 'NETWORK', 'NET', 'DNS', 'PROXY'].includes(s)) return 'NETWORK';
+      if (['COMMS', 'EMAIL', 'CHAT', 'MAIL', 'SLACK'].includes(s)) return 'COMMS';
+      return s || 'LOG';
+    }
+
+    function normalizeSeverityCategory(sev) {
+      const s = String(sev || 'INFO').toUpperCase();
+      if (['CRITICAL', 'HIGH', 'CRIT'].includes(s)) return 'CRITICAL';
+      if (['WARN', 'WARNING', 'MEDIUM'].includes(s)) return 'WARNING';
+      return 'INFO';
+    }
+
+    function detectAnomalies(events) {
+      const lastGeoByActor = new Map();
+      const seenBadgeIn = new Set();
+      return events.map((ev) => {
+        const reasons = [];
+        const actionLower = String(ev.action || '').toLowerCase();
+        const origin = String(ev.origin || '').trim();
+        const isGeo = /^[A-Za-z\s]+,\s*[A-Z]{2}$/.test(origin);
+
+        if (ev.actor && isGeo) {
+          const prev = lastGeoByActor.get(ev.actor);
+          if (prev && prev.origin !== origin) {
+            const diffMin = Math.abs(getAdjustedMs(ev) - prev.ms) / 60000;
+            if (diffMin < 180) {
+              reasons.push(`Impossible Travel (${prev.origin} → ${origin} in ${diffMin.toFixed(1)}m)`);
+            }
+          }
+          lastGeoByActor.set(ev.actor, { origin, ms: getAdjustedMs(ev) });
+        }
+
+        if (/privilege|escalat|tls spike|archive export|exfiltrat|override|replay/.test(actionLower)) {
+          reasons.push('High-Risk Activity');
+        }
+        if (/blocked|rule block|denied|scan/.test(actionLower) || normalizeSeverityCategory(ev.severity) === 'CRITICAL') {
+          reasons.push('Security Alert');
+        }
+        if (actionLower.includes('badge in') && ev.actor) {
+          seenBadgeIn.add(ev.actor);
+        }
+        if (actionLower.includes('badge out') && ev.actor && !seenBadgeIn.has(ev.actor)) {
+          reasons.push('Badge Logic Error (Badge Out without prior Badge In)');
+        }
+
+        return { ...ev, isAnomaly: reasons.length > 0, anomalyReasons: reasons };
+      });
+    }
+
+    function getFiltered() {
+      const dir = state.sortOrder === 'DESC' ? -1 : 1;
+      const sorted = [...state.events].sort((a, b) => (getAdjustedMs(a) - getAdjustedMs(b)) * dir);
+      const enriched = detectAnomalies(sorted);
+      const q = state.query.trim().toLowerCase();
+      return enriched.filter((ev) => {
+        const normSource = normalizeSourceCategory(ev.source);
+        if (state.source !== 'ALL' && normSource !== state.source && ev.source !== state.source) return false;
+        const normSev = normalizeSeverityCategory(ev.severity);
+        if (state.severity !== 'ALL' && normSev !== state.severity) return false;
+        if (state.criticalOnly && normSev !== 'CRITICAL') return false;
+        if (state.anomalyOnly && !ev.isAnomaly) return false;
+        if (q) {
+          const hay = `${ev.id} ${ev.source} ${ev.actor} ${ev.action} ${ev.origin} ${ev._fileName || ''} ${JSON.stringify(ev.raw || {})}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    async function ingestFile(file) {
+      const text = await file.text();
+      const fileId = `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      let rows = [];
+      let isTxtWitness = false;
+      const isLogFile = ext === 'log';
+      let isJsonFile = ext === 'json';
+
+      if (isJsonFile) {
+        try {
+          const json = JSON.parse(text);
+          rows = Array.isArray(json) ? json : (json.events || [json]);
+        } catch {
+          rows = [];
+        }
+      } else if (ext === 'txt') {
+        isTxtWitness = true;
+        const rawLines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        const dateLine = rawLines.find(l => /\bdate\s*:/i.test(l)) || '';
+        const stmtDateMatch = dateLine.match(/date\s*:\s*([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})/i);
+        const isoDateMatch = dateLine.match(/date\s*:\s*(\d{4})-(\d{2})-(\d{2})/i);
+        const monthLookup = {
+          january: '01', february: '02', march: '03', april: '04', may: '05', june: '06',
+          july: '07', august: '08', september: '09', october: '10', november: '11', december: '12',
+          jan: '01', feb: '02', mar: '03', apr: '04', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12'
+        };
+        let baseDate = new Date().toISOString().slice(0, 10);
+        if (stmtDateMatch) {
+          const mm = monthLookup[stmtDateMatch[1].toLowerCase()];
+          if (mm) {
+            baseDate = `${stmtDateMatch[3]}-${mm}-${String(stmtDateMatch[2]).padStart(2, '0')}`;
+          }
+        } else if (isoDateMatch) {
+          baseDate = `${isoDateMatch[1]}-${isoDateMatch[2]}-${isoDateMatch[3]}`;
+        }
+        rows = rawLines.map((line, idx) => {
+          if (/\bdate\s*:/i.test(line)) return null;
+          const timeMatch = line.match(/\b(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)\b/i);
+          if (!timeMatch) return null;
+          let hh = Number(timeMatch[1]);
+          const mm = timeMatch[2];
+          const ss = timeMatch[3] || '00';
+          const mer = timeMatch[4].toUpperCase();
+          if (mer === 'PM' && hh < 12) hh += 12;
+          if (mer === 'AM' && hh === 12) hh = 0;
+          const wallStr = `${baseDate} ${String(hh).padStart(2, '0')}:${mm}:${ss}`;
+          const parsedWitness = parseTimestamp(wallStr, { defaultCaseTz: true, timeZone: state.caseTimezone });
+          return {
+            id: `WIT-${idx + 1}`,
+            ts: wallStr,
+            tsMs: parsedWitness.ms,
+            isEpoch: false,
+            assumedTz: false,
+            source: 'WITNESS',
+            actor: 'witness-statement',
+            action: line,
+            origin: 'Witness Note',
+            severity: /suspicious|threat|forced|unauth|breach|anomaly/i.test(line) ? 'WARNING' : 'INFO',
+            raw: { line, report_date: baseDate },
+          };
+        }).filter(Boolean);
+      } else if (isLogFile) {
+        const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        const monLookup = {
+          jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+          jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12'
+        };
+        rows = lines.map((line, idx) => {
+          const bracketMatch = line.match(/^\[([^\]]+)\]\s*(.*)$/);
+          const rawTs = bracketMatch ? bracketMatch[1].trim() : '';
+          const atmMatch = rawTs.match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?$/i);
+          if (atmMatch) {
+            const [, dd, monStr, yyyy, hhRaw, min, ss = '00', ampm] = atmMatch;
+            const mm = monLookup[monStr.toLowerCase()];
+            if (mm) {
+              let hh = Number(hhRaw);
+              if (ampm) {
+                const mer = ampm.toUpperCase();
+                if (mer === 'PM' && hh < 12) hh += 12;
+                if (mer === 'AM' && hh === 12) hh = 0;
+              }
+              const wallStr = `${yyyy}-${mm}-${String(dd).padStart(2, '0')} ${String(hh).padStart(2, '0')}:${min}:${ss}`;
+              const parsedAtm = parseTimestamp(wallStr, { defaultCaseTz: true, timeZone: state.caseTimezone });
+              return {
+                id: `LOG-${idx + 1}`,
+                ts: wallStr,
+                tsMs: parsedAtm.ms,
+                isEpoch: false,
+                assumedTz: false,
+                source: 'LOG',
+                actor: 'atm-log',
+                action: bracketMatch ? bracketMatch[2] : line,
+                origin: 'ATM Log',
+                severity: /error|fail|block|crit|denied/i.test(line) ? 'CRITICAL' : 'INFO',
+                raw: { line },
+              };
+            }
+          }
+          return {
+            id: `LOG-${idx + 1}`,
+            ts: bracketMatch ? bracketMatch[1] : new Date().toISOString(),
+            source: 'LOG',
+            actor: 'log-stream',
+            action: bracketMatch ? bracketMatch[2] : line,
+            origin: 'Log File',
+            severity: /error|fail|block|crit|denied/i.test(line) ? 'CRITICAL' : 'INFO',
+            raw: { line },
+          };
+        });
+      } else {
+        try {
+          const json = JSON.parse(text);
+          rows = Array.isArray(json) ? json : (json.events || [json]);
+          isJsonFile = true;
+        } catch {
+          const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+          if (lines.length > 1 && lines[0].includes(',')) {
+            const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
+            rows = lines.slice(1).map((line, idx) => {
+              const cols = line.split(',').map(c => c.trim().replace(/^"|"$/g, ''));
+              const obj = {};
+              headers.forEach((h, i) => obj[h] = cols[i] ?? '');
+              const firstColVal = cols[0] ? String(cols[0]).trim() : '';
+              obj.id = obj.id || obj.event_id || obj.badge_id || obj.camera_id || obj.call_id || firstColVal || `ROW-${idx + 1}`;
+              return obj;
+            });
+          } else {
+            rows = lines.map((line, idx) => ({
+              id: `LOG-${idx + 1}`,
+              ts: new Date().toISOString(),
+              source: 'LOG',
+              actor: 'raw-log',
+              action: line,
+              origin: 'Uploaded File',
+              severity: /error|fail|block|crit|denied/i.test(line) ? 'CRITICAL' : 'INFO',
+              raw: { line },
+            }));
+          }
+        }
+      }
+
+      const parsedEvents = [];
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i] || {};
+        let ms;
+        let assumedTz = false;
+        let tsVal;
+        let isEpoch = false;
+
+        if ((isTxtWitness || isLogFile) && typeof r.tsMs === 'number') {
+          ms = r.tsMs;
+          tsVal = r.ts;
+          assumedTz = false;
+          isEpoch = false;
+        } else if (isJsonFile && r.timestamp_epoch !== undefined && r.timestamp_epoch !== null && r.timestamp_epoch !== '') {
+          const parsedEpoch = parseTimestamp(r.timestamp_epoch, { defaultCaseTz: true, timeZone: state.caseTimezone });
+          ms = parsedEpoch.ms;
+          tsVal = String(r.timestamp_epoch);
+          assumedTz = false;
+          isEpoch = true;
+        } else {
+          tsVal = r.ts || r.timestamp || r.time || r.date || new Date().toISOString();
+          const parsed = parseTimestamp(tsVal, { defaultCaseTz: true, timeZone: state.caseTimezone });
+          ms = parsed.ms;
+          assumedTz = parsed.assumedTz;
+          isEpoch = parsed.isEpoch;
+        }
+
+        const ev = {
+          id: r.id || r.event_id || `${file.name.split('.')[0].toUpperCase()}-${i + 1}`,
+          ts: String(tsVal),
+          tsMs: ms,
+          isEpoch,
+          assumedTz: r.assumedTz ?? assumedTz,
+          source: r.source || r.category || (isTxtWitness ? 'WITNESS' : 'LOG'),
+          actor: r.actor || r.user || r.ip || 'system',
+          action: r.action || r.message || r.event || JSON.stringify(r),
+          origin: r.origin || r.location || r.host || 'Unknown',
+          severity: r.severity || r.level || 'INFO',
+          raw: r,
+          _fileId: fileId,
+          _fileName: file.name,
+        };
+        ev.hash = await computeHash(ev);
+        parsedEvents.push(ev);
+      }
+
+      const categories = [...new Set(parsedEvents.map(e => normalizeSourceCategory(e.source)))];
+      const fileHash = await computeHash({ name: file.name, size: file.size, count: parsedEvents.length });
+
+      state.uploadedFiles.push({
+        id: fileId,
+        name: file.name,
+        size: file.size,
+        type: file.type || (ext || 'file'),
+        category: categories.join(', ') || 'LOG',
+        eventCount: parsedEvents.length,
+        hash: fileHash,
+      });
+      state.events.push(...parsedEvents);
+      state.events.sort((a, b) => a.tsMs - b.tsMs);
+      render();
+      showStatus(`Imported ${parsedEvents.length} events from ${file.name} (sorted chronologically).`);
+    }
+
+    function removeUploadedFile(fileId) {
+      const target = state.uploadedFiles.find(f => f.id === fileId);
+      state.uploadedFiles = state.uploadedFiles.filter(f => f.id !== fileId);
+      state.events = state.events.filter(ev => ev._fileId !== fileId);
+      render();
+      if (target) showStatus(`Removed ${target.name} and its events.`);
+    }
+
+    function renderUploadedSourcesUI() {
+      const countEl = document.getElementById('uploadedSourcesCount');
+      const stripEl = document.getElementById('uploadedSourcesList');
+      const modalListEl = document.getElementById('modalFileList');
+      const breakdownEl = document.getElementById('sourcesBreakdownList');
+
+      countEl.textContent = `${state.uploadedFiles.length} ${state.uploadedFiles.length === 1 ? 'file' : 'files'}`;
+
+      if (state.uploadedFiles.length === 0) {
+        stripEl.innerHTML = 'No files uploaded yet. Click <strong class="text-slate-200">Load Demo Case</strong> or <strong class="text-slate-200">Upload / Evidence</strong>.';
+        modalListEl.innerHTML = 'No files attached yet.';
+        breakdownEl.innerHTML = '<div class="text-slate-400">No files currently merged.</div>';
+        return;
+      }
+
+      stripEl.innerHTML = state.uploadedFiles.map(f => `
+        <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900 border border-slate-700 text-slate-200 font-mono text-xs">
+          <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+          <span>${f.name}</span>
+          <span class="text-slate-500">(${f.eventCount})</span>
+          <button type="button" data-remove-file="${f.id}" class="text-rose-400 hover:text-rose-200 font-bold cursor-pointer" title="Remove file">✕</button>
+        </span>
+      `).join('');
+
+      const fileRowsHtml = state.uploadedFiles.map(f => `
+        <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-900/90 border border-slate-800">
+          <div class="min-w-0">
+            <div class="text-white font-semibold truncate">${f.name}</div>
+            <div class="text-[11px] text-slate-400">${(f.size / 1024).toFixed(1)} KB • ${f.category} • ${f.eventCount} events • SHA ${f.hash}</div>
+          </div>
+          <button type="button" data-remove-file="${f.id}" class="px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 hover:bg-rose-500/25 cursor-pointer" title="Remove file">✕</button>
+        </div>
+      `).join('');
+
+      modalListEl.innerHTML = fileRowsHtml;
+      breakdownEl.innerHTML = fileRowsHtml;
+
+      document.querySelectorAll('[data-remove-file]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeUploadedFile(btn.dataset.removeFile);
+        });
+      });
+    }
+
+    function renderSourcePills(allEvents) {
+      const baseSources = ['ALL', 'PHYSICAL', 'AUTH', 'NETWORK', 'COMMS'];
+      const extraSources = [...new Set(allEvents.map(e => normalizeSourceCategory(e.source)))]
+        .filter(s => !baseSources.includes(s) && s !== 'LOG');
+      const sources = [...baseSources, ...extraSources];
+      const labels = { ALL: 'All', PHYSICAL: 'Physical', AUTH: 'Auth', NETWORK: 'Network', COMMS: 'Comms' };
+      const el = document.getElementById('sourcePills');
+      el.innerHTML = sources.map(src => `
+        <button type="button" data-src="${src}" class="src-btn px-3 py-1 rounded-full text-xs font-mono border cursor-pointer ${state.source === src ? 'bg-cyan-500/20 text-cyan-200 border-white ring-1 ring-white/50' : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'}">${labels[src] || src}</button>
+      `).join('');
+      el.querySelectorAll('.src-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.source = btn.dataset.src;
+          render();
+        });
+      });
+    }
+
+    function renderSeverityPills() {
+      const severities = [
+        { key: 'ALL', label: 'All' },
+        { key: 'CRITICAL', label: 'Critical' },
+        { key: 'WARNING', label: 'Warning' },
+        { key: 'INFO', label: 'Info' },
+      ];
+      const el = document.getElementById('severityPills');
+      el.innerHTML = severities.map(s => `
+        <button type="button" data-sev="${s.key}" class="sev-btn px-3 py-1 rounded-full text-xs font-mono border cursor-pointer ${state.severity === s.key ? 'bg-indigo-500/30 text-indigo-100 border-white ring-1 ring-white/50' : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'}">${s.label}</button>
+      `).join('');
+      el.querySelectorAll('.sev-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.severity = btn.dataset.sev;
+          render();
+        });
+      });
+    }
+
+    function renderChart(events) {
+      const ctx = document.getElementById('activityChart');
+      if (!ctx) return;
+      if (state.chart) {
+        state.chart.destroy();
+        state.chart = null;
+      }
+      if (!events.length) return;
+
+      const sorted = [...events].sort((a, b) => getAdjustedMs(a) - getAdjustedMs(b));
+      const bucketMs = 5 * 60 * 1000;
+      const bucketMap = new Map();
+      const postGapBuckets = new Set();
+      let maxGapInfo = null;
+      let critStartKey = null;
+      let critEndKey = null;
+
+      for (let i = 0; i < sorted.length; i++) {
+        const ev = sorted[i];
+        const ms = getAdjustedMs(ev);
+        const key = Math.floor(ms / bucketMs) * bucketMs;
+        if (!bucketMap.has(key)) {
+          bucketMap.set(key, { key, label: formatHHMM(key), count: 0, hasCritical: false });
+        }
+        const b = bucketMap.get(key);
+        b.count += 1;
+
+        const txtUpper = `${ev.action || ''} ${ev.severity || ''} ${JSON.stringify(ev.raw || {})}`.toUpperCase();
+        if (
+          txtUpper.includes('FAILED') ||
+          txtUpper.includes('PRIVILEGE') ||
+          txtUpper.includes('DELETED') ||
+          txtUpper.includes('DATA THEFT') ||
+          txtUpper.includes('BRUTE') ||
+          txtUpper.includes('SUCCESSFUL LOGIN FROM RUSSIA') ||
+          txtUpper.includes('TAMPERING')
+        ) {
+          b.hasCritical = true;
+          if (critStartKey === null || key < critStartKey) critStartKey = key;
+          if (critEndKey === null || key > critEndKey) critEndKey = key;
+        }
+
+        if (i > 0) {
+          const prevMs = getAdjustedMs(sorted[i - 1]);
+          const diffMin = Math.round((ms - prevMs) / 60000);
+          if (diffMin > 10) {
+            postGapBuckets.add(key);
+            if (!maxGapInfo || diffMin > maxGapInfo.diffMin) {
+              maxGapInfo = {
+                diffMin,
+                prevKey: Math.floor(prevMs / bucketMs) * bucketMs,
+                curKey: key,
+                fromLabel: formatHHMM(prevMs),
+                toLabel: formatHHMM(ms),
+              };
+            }
+          }
+        }
+      }
+
+      const keys = [...bucketMap.keys()].sort((a, b) => a - b);
+      const labels = keys.map(k => bucketMap.get(k).label);
+      const data = keys.map(k => bucketMap.get(k).count);
+      const bgColors = keys.map(k => {
+        const b = bucketMap.get(k);
+        if (b.hasCritical) return '#ef4444';
+        if (postGapBuckets.has(k)) return '#facc15';
+        return '#14b8a6';
+      });
+
+      const regionPlugin = {
+        id: 'chronoRegions',
+        beforeDatasetsDraw(chart) {
+          const { ctx: c, chartArea, scales: { x } } = chart;
+          if (!chartArea || !x) return;
+          const { top, height } = chartArea;
+          c.save();
+
+          if (critStartKey !== null && critEndKey !== null) {
+            const sIdx = keys.indexOf(critStartKey);
+            const eIdx = keys.indexOf(critEndKey);
+            if (sIdx !== -1 && eIdx !== -1) {
+              const step = keys.length > 1 ? (x.getPixelForValue(1) - x.getPixelForValue(0)) : 40;
+              const x1 = x.getPixelForValue(sIdx) - step * 0.45;
+              const x2 = x.getPixelForValue(eIdx) + step * 0.45;
+              c.fillStyle = 'rgba(244, 63, 94, 0.14)';
+              c.fillRect(x1, top, Math.max(8, x2 - x1), height);
+              c.fillStyle = 'rgba(253, 164, 175, 0.95)';
+              c.font = 'bold 10px JetBrains Mono, monospace';
+              c.fillText(`CRITICAL WINDOW ${formatHHMM(critStartKey)}-${formatHHMM(critEndKey)}`, Math.max(chartArea.left + 4, x1 + 4), top + 12);
+            }
+          }
+
+          if (maxGapInfo) {
+            const pIdx = keys.indexOf(maxGapInfo.prevKey);
+            const cIdx = keys.indexOf(maxGapInfo.curKey);
+            if (pIdx !== -1 && cIdx !== -1) {
+              const x1 = x.getPixelForValue(pIdx);
+              const x2 = x.getPixelForValue(cIdx);
+              c.fillStyle = 'rgba(148, 163, 184, 0.18)';
+              c.fillRect(x1, top, Math.max(8, x2 - x1), height);
+              c.fillStyle = 'rgba(226, 232, 240, 0.9)';
+              c.font = 'bold 10px JetBrains Mono, monospace';
+              c.fillText(`GAP ${maxGapInfo.fromLabel}-${maxGapInfo.toLabel}`, Math.max(chartArea.left + 4, x1 + 4), top + 26);
+            }
+          }
+          c.restore();
+        },
+      };
+
+      state.chart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Events / 5 min',
+            data,
+            backgroundColor: bgColors,
+            borderColor: bgColors,
+            borderWidth: 1,
+            borderRadius: 6,
+          }],
+        },
+        plugins: [regionPlugin],
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          onClick: (_evt, elements) => {
+            if (!elements || !elements.length) return;
+            const clickedKey = keys[elements[0].index];
+            state.highlightedBucketMs = state.highlightedBucketMs === clickedKey ? null : clickedKey;
+            render();
+            if (state.highlightedBucketMs !== null) {
+              const target = document.querySelector('[data-bucket-hit="true"]');
+              if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          },
+          plugins: {
+            legend: {
+              display: true,
+              position: 'top',
+              labels: {
+                color: '#cbd5e1',
+                font: { family: 'JetBrains Mono, monospace', size: 11 },
+                generateLabels: () => [
+                  { text: 'Red = Critical', fillStyle: '#ef4444', strokeStyle: '#ef4444', fontColor: '#cbd5e1' },
+                  { text: 'Yellow = Gap', fillStyle: '#facc15', strokeStyle: '#facc15', fontColor: '#cbd5e1' },
+                  { text: 'Teal = Normal', fillStyle: '#14b8a6', strokeStyle: '#14b8a6', fontColor: '#cbd5e1' },
+                ],
+              },
+            },
+          },
+          scales: {
+            x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(51,65,85,0.35)' } },
+            y: { beginAtZero: true, ticks: { stepSize: 1, color: '#94a3b8' }, grid: { color: 'rgba(51,65,85,0.35)' } },
+          },
+        },
+      });
+    }
+
+    function openInspector(ev) {
+      const drawer = document.getElementById('inspectorDrawer');
+      const backdrop = document.getElementById('inspectorBackdrop');
+      document.getElementById('inspectorId').textContent = `${ev.id} • ${ev.source} • SHA ${ev.hash || 'n/a'}`;
+      document.getElementById('inspectorBody').innerHTML = `
+        <div class="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+          <div class="text-slate-400">Timestamp (${getCaseTzLabel()})</div>
+          <div class="text-cyan-300">${formatTs(getAdjustedMs(ev))}</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+          <div class="text-slate-400">Actor / Origin</div>
+          <div class="text-slate-100">${ev.actor} • ${ev.origin}</div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+          <div class="text-slate-400">Action</div>
+          <div class="text-slate-100">${ev.action}</div>
+        </div>
+        ${ev.isAnomaly ? `<div class="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-200">${ev.anomalyReasons.join(' • ')}</div>` : ''}
+        <div class="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+          <div class="text-slate-400">Raw Record</div>
+          <pre class="whitespace-pre-wrap break-all text-slate-300 text-[11px]">${JSON.stringify(ev.raw || ev, null, 2)}</pre>
+        </div>
+      `;
+      backdrop.classList.remove('hidden');
+      drawer.classList.remove('translate-x-full');
+    }
+
+    function closeInspector() {
+      document.getElementById('inspectorBackdrop').classList.add('hidden');
+      document.getElementById('inspectorDrawer').classList.add('translate-x-full');
+    }
+
+    function render() {
+      const sortedAll = [...state.events].sort((a, b) => getAdjustedMs(a) - getAdjustedMs(b));
+      const enrichedAll = detectAnomalies(sortedAll);
+      const filtered = getFiltered();
+
+      const sources = new Set(enrichedAll.map(e => e.source));
+      const critical = enrichedAll.filter(e => normalizeSeverityCategory(e.severity) === 'CRITICAL' || e.isAnomaly);
+
+      document.getElementById('kpiTotal').textContent = enrichedAll.length;
+      document.getElementById('kpiSources').textContent = state.uploadedFiles.length || sources.size;
+      document.getElementById('kpiCritical').textContent = critical.length;
+
+      if (enrichedAll.length >= 2) {
+        const spanMin = ((getAdjustedMs(enrichedAll[enrichedAll.length - 1]) - getAdjustedMs(enrichedAll[0])) / 60000).toFixed(1);
+        document.getElementById('kpiSpan').textContent = `${spanMin}m`;
+      } else {
+        document.getElementById('kpiSpan').textContent = enrichedAll.length === 1 ? '0m' : '—';
+      }
+
+      document.getElementById('filteredCountLabel').textContent = `${filtered.length} events shown`;
+
+      const critSection = document.getElementById('criticalWindowSection');
+      const critContainer = document.getElementById('criticalStepsContainer');
+      if (critical.length > 0) {
+        critSection.classList.remove('hidden');
+        critContainer.innerHTML = critical.map((ev, idx) => `
+          <div class="p-3 rounded-xl bg-rose-950/35 border border-rose-500/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs font-mono">
+            <div>
+              <span class="text-rose-300 font-bold">STEP ${idx + 1} • ${ev.id}</span>
+              <span class="text-slate-300 ml-2">${ev.actor} — ${ev.action}</span>
+            </div>
+            <div class="text-rose-200">${formatTs(getAdjustedMs(ev))}</div>
+          </div>
+        `).join('');
+      } else {
+        critSection.classList.add('hidden');
+      }
+
+      renderUploadedSourcesUI();
+      renderSourcePills(enrichedAll);
+      renderSeverityPills();
+      renderChart(enrichedAll);
+
+      const container = document.getElementById('timelineContainer');
+      const autoFlagsEl = document.getElementById('autoFlagsContainer');
+
+      if (filtered.length === 0) {
+        autoFlagsEl.classList.add('hidden');
+        autoFlagsEl.innerHTML = '';
+        container.innerHTML = `<div class="glass-card rounded-2xl p-8 text-center text-sm text-slate-400 font-mono">No events match the current filters. Load the demo case or upload evidence files.</div>`;
+        return;
+      }
+
+      // Badge logic after sorting
+      const bucketMs = 5 * 60 * 1000;
+      const topFlags = [];
+      let html = '';
+
+      for (let i = 0; i < filtered.length; i++) {
+        const e = filtered[i];
+        const currMs = getAdjustedMs(e);
+        const currText = String(e.action || '').trim();
+        let badgesHtml = '';
+
+        if (i > 0) {
+          const prev = filtered[i - 1];
+          const prevMs = getAdjustedMs(prev);
+          const prevText = String(prev.action || '').trim();
+
+          // 1. DUPLICATE check
+          if (
+            currMs === prevMs &&
+            currText.toLowerCase() === prevText.toLowerCase()
+          ) {
+            badgesHtml += '<span class="px-2 py-0.5 rounded bg-rose-500/25 text-rose-200 border border-rose-400/60 font-bold">[DUPLICATE]</span>';
+            topFlags.push({ type: 'red', text: `[DUPLICATE] ${currText}` });
+          }
+
+          // 2. GAP check (> 10 minutes)
+          const diffMin = Math.abs(currMs - prevMs) / 60000;
+          if (diffMin > 10) {
+            const fromStr = formatHHMM(Math.min(prevMs, currMs));
+            const toStr = formatHHMM(Math.max(prevMs, currMs));
+            html += `<div class="w-full px-4 py-2 rounded-xl text-xs font-mono font-bold text-center border bg-amber-500/20 text-amber-200 border-amber-400/60">[GAP: ${Math.round(diffMin)} min - No events from ${fromStr} to ${toStr} - Possible log deletion]</div>`;
+            topFlags.push({ type: 'yellow', text: `[GAP: ${Math.round(diffMin)} min]` });
+          }
+
+          // 3. CONTRADICTION check (within 5 mins)
+          if (diffMin <= 5) {
+            const pLower = prevText.toLowerCase();
+            const cLower = currText.toLowerCase();
+            if (
+              ((pLower.includes('enters') || pLower.includes('entered')) && (cLower.includes('no badge') || cLower.includes('without badge') || cLower.includes('no swipe'))) ||
+              ((cLower.includes('enters') || cLower.includes('entered')) && (pLower.includes('no badge') || pLower.includes('without badge') || pLower.includes('no swipe')))
+            ) {
+              badgesHtml += '<span class="px-2 py-0.5 rounded bg-rose-500/25 text-rose-200 border border-rose-400/60 font-bold">[CONTRADICTION: CCTV vs Badge]</span>';
+              topFlags.push({ type: 'red', text: '[CONTRADICTION: CCTV vs Badge]' });
+            }
+          }
+        }
+
+        const isCrit = normalizeSeverityCategory(e.severity) === 'CRITICAL';
+        const evBucketKey = Math.floor(currMs / bucketMs) * bucketMs;
+        const isHighlighted = state.highlightedBucketMs !== null && evBucketKey === state.highlightedBucketMs;
+
+        html += `
+          <article data-ev-id="${e.id}" ${isHighlighted ? 'data-bucket-hit="true"' : ''} class="glass-card rounded-2xl p-4 cursor-pointer hover:border-cyan-400/60 transition ${isHighlighted ? 'ring-2 ring-cyan-400 border-cyan-400 bg-cyan-950/30' : ''} ${e.isAnomaly ? 'border-rose-500/60 critical-glow' : ''}">
+            <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
+              <div class="space-y-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
+                  <span class="text-cyan-300 font-bold">${e.id}</span>
+                  <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-200">${e.source}</span>
+                  <span class="px-2 py-0.5 rounded ${isCrit ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-slate-300'}">${e.severity}</span>
+                  <span class="text-slate-400">${e.actor} • ${e.origin}</span>
+                  ${badgesHtml}
+                </div>
+                <div class="text-sm sm:text-base font-semibold text-white">${e.action}</div>
+                ${e.isAnomaly ? `<div class="text-xs font-mono text-rose-300">⚠ ${e.anomalyReasons.join(' • ')}</div>` : ''}
+              </div>
+              <div class="flex flex-wrap md:flex-col md:items-end gap-1.5 shrink-0 text-[11px] font-mono">
+                <span class="px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-200 border border-cyan-500/30">${formatTs(currMs)}</span>
+                <div class="flex items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">${getCaseTzLabel()}</span>
+                  ${e.isAnomaly ? '<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">Anomaly</span>' : ''}
+                  ${e.assumedTz ? '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">Assumed TZ</span>' : ''}
+                </div>
+              </div>
+            </div>
+          </article>
+        `;
+      }
+
+      if (topFlags.length > 0) {
+        autoFlagsEl.classList.remove('hidden');
+        autoFlagsEl.innerHTML = topFlags.map(f => {
+          const cls = f.type === 'red'
+            ? 'bg-rose-500/20 text-rose-200 border-rose-500/50'
+            : 'bg-amber-500/20 text-amber-200 border-amber-500/50';
+          return `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold border ${cls}">${f.text}</span>`;
+        }).join('');
+      } else {
+        autoFlagsEl.classList.add('hidden');
+        autoFlagsEl.innerHTML = '';
+      }
+
+      container.innerHTML = html;
+
+      container.querySelectorAll('[data-ev-id]').forEach(card => {
+        card.addEventListener('click', () => {
+          const ev = enrichedAll.find(e => e.id === card.dataset.evId);
+          if (ev) openInspector(ev);
+        });
+      });
+    }
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // Event bindings
+    document.getElementById('btnLoadDemo').addEventListener('click', async () => {
+      state.uploadedFiles = [
+        { id: 'demo-phys', name: 'badge_access.csv', size: 1024, type: 'csv', category: 'PHYSICAL', eventCount: 2, hash: 'demo1111' },
+        { id: 'demo-auth', name: 'sso_auth.json', size: 2048, type: 'json', category: 'AUTH', eventCount: 2, hash: 'demo2222' },
+        { id: 'demo-net', name: 'firewall_comms.log', size: 1536, type: 'log', category: 'NETWORK, COMMS', eventCount: 3, hash: 'demo3333' },
+      ];
+      state.events = [];
+      const fileMap = ['badge_access.csv', 'sso_auth.json', 'sso_auth.json', 'firewall_comms.log', 'firewall_comms.log', 'firewall_comms.log', 'badge_access.csv'];
+      const idMap = ['demo-phys', 'demo-auth', 'demo-auth', 'demo-net', 'demo-net', 'demo-net', 'demo-phys'];
+      for (let i = 0; i < DEMO_EVENTS.length; i++) {
+        const d = DEMO_EVENTS[i];
+        const parsed = parseTimestamp(d.ts);
+        const ev = { ...d, tsMs: parsed.ms, isEpoch: parsed.isEpoch, assumedTz: d.assumedTz ?? parsed.assumedTz, _fileId: idMap[i], _fileName: fileMap[i] };
+        ev.hash = await computeHash(ev);
+        state.events.push(ev);
+      }
+      render();
+      showStatus('Loaded synthetic FOR02 demo case across 3 sources.');
+    });
+
+    document.getElementById('btnOpenUpload').addEventListener('click', () => document.getElementById('uploadModal').classList.remove('hidden'));
+    document.getElementById('btnCloseUpload').addEventListener('click', () => document.getElementById('uploadModal').classList.add('hidden'));
+    document.getElementById('btnDoneUpload').addEventListener('click', () => document.getElementById('uploadModal').classList.add('hidden'));
+    const dropZoneEl = document.getElementById('dropZone');
+    const fileInputEl = document.getElementById('fileInput');
+    dropZoneEl.addEventListener('click', () => fileInputEl.click());
+    fileInputEl.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      for (const file of files) {
+        await ingestFile(file);
+      }
+      fileInputEl.value = '';
+    });
+    dropZoneEl.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZoneEl.classList.add('border-cyan-400', 'bg-slate-900/80');
+    });
+    dropZoneEl.addEventListener('dragleave', () => {
+      dropZoneEl.classList.remove('border-cyan-400', 'bg-slate-900/80');
+    });
+    dropZoneEl.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      dropZoneEl.classList.remove('border-cyan-400', 'bg-slate-900/80');
+      const files = Array.from(e.dataTransfer?.files || []);
+      if (!files.length) return;
+      for (const file of files) {
+        await ingestFile(file);
+      }
+    });
+    document.getElementById('btnClearAllFiles').addEventListener('click', () => {
+      state.events = [];
+      state.uploadedFiles = [];
+      render();
+      showStatus('Cleared all uploaded files and events.');
+    });
+
+    document.getElementById('kpiSourcesCard').addEventListener('click', () => document.getElementById('sourcesModal').classList.remove('hidden'));
+    document.getElementById('btnManageSources').addEventListener('click', () => document.getElementById('sourcesModal').classList.remove('hidden'));
+    document.getElementById('btnCloseSourcesModal').addEventListener('click', () => document.getElementById('sourcesModal').classList.add('hidden'));
+
+    document.getElementById('btnGoFilter').addEventListener('click', () => {
+      state.query = document.getElementById('searchInput').value;
+      render();
+    });
+    document.getElementById('searchInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        state.query = e.target.value;
+        render();
+      }
+    });
+
+    document.getElementById('caseTimezoneSelect').addEventListener('change', (e) => {
+      state.caseTimezone = e.target.value;
+      render();
+      showStatus(`Case Timezone switched to ${state.caseTimezone} (${getCaseTzLabel()}).`);
+    });
+
+    document.querySelectorAll('.tz-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.tz = btn.dataset.tz;
+        document.querySelectorAll('.tz-btn').forEach(b => {
+          b.className = 'tz-btn flex-1 py-1.5 text-xs font-mono font-semibold rounded-lg text-slate-400 cursor-pointer';
+        });
+        btn.className = 'tz-btn flex-1 py-1.5 text-xs font-mono font-semibold rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 cursor-pointer';
+        render();
+      });
+    });
+
+    document.getElementById('btnSortOrder').addEventListener('click', () => {
+      state.sortOrder = state.sortOrder === 'ASC' ? 'DESC' : 'ASC';
+      document.getElementById('btnSortOrder').textContent = state.sortOrder === 'ASC' ? '↑ Oldest First (ASC)' : '↓ Newest First (DESC)';
+      render();
+    });
+
+    document.getElementById('anomalyOnlyCheckbox').addEventListener('change', (e) => {
+      state.anomalyOnly = e.target.checked;
+      render();
+    });
+    document.getElementById('criticalOnlyCheckbox').addEventListener('change', (e) => {
+      state.criticalOnly = e.target.checked;
+      render();
+    });
+    document.getElementById('skewSlider').addEventListener('input', (e) => {
+      state.clockSkewMin = Number(e.target.value);
+      document.getElementById('skewValue').textContent = `${state.clockSkewMin > 0 ? '+' : ''}${state.clockSkewMin}m`;
+      render();
+    });
+
+    document.getElementById('btnShareCase').addEventListener('click', () => {
+      downloadFile('chronotrace-case-bundle.json', JSON.stringify({ files: state.uploadedFiles, events: state.events, skewMin: state.clockSkewMin }, null, 2), 'application/json');
+      showStatus('Saved Case Bundle to your computer.');
+    });
+
+    document.getElementById('btnExportJson').addEventListener('click', () => {
+      downloadFile('chronotrace-timeline.json', JSON.stringify(getFiltered(), null, 2), 'application/json');
+    });
+
+    document.getElementById('btnExportCsv').addEventListener('click', () => {
+      const rows = getFiltered();
+      const csv = ['id,case_tz_time,source,severity,actor,origin,action,anomaly'].concat(
+        rows.map(r => [r.id, `"${formatCaseTz24(getAdjustedMs(r))}"`, r.source, r.severity, r.actor, r.origin, `"${String(r.action).replace(/"/g, '""')}"`, r.isAnomaly].join(','))
+      ).join('\n');
+      downloadFile('chronotrace-timeline.csv', csv, 'text/csv');
+    });
+
+    document.getElementById('btnExportBrief').addEventListener('click', () => {
+      const rows = getFiltered();
+      const md = [
+        '# ChronoTrace Forensic Brief (FOR02)',
+        `- Case Timezone: ${state.caseTimezone} (${getCaseTzLabel()})`,
+        `- Clock-Skew Offset: ${state.clockSkewMin} min`,
+        `- Uploaded Sources: ${state.uploadedFiles.map(f => f.name).join(', ') || 'None'}`,
+        `- Events Shown: ${rows.length}`,
+        '',
+        '## Chronology',
+        ...rows.map(r => `- **${formatCaseTz24(getAdjustedMs(r))}** | \`${r.id}\` | ${r.source} | ${r.actor} | ${r.action}${r.isAnomaly ? ` (**ANOMALY**: ${r.anomalyReasons.join('; ')})` : ''}`),
+      ].join('\n');
+      downloadFile('chronotrace-brief.md', md, 'text/markdown');
+      showStatus('Exported Markdown forensic brief.');
+    });
+
+    document.getElementById('btnPrintPdf').addEventListener('click', () => {
+      const nowStr = formatCaseTz24(Date.now());
+      const tzStr = `Timezone: ${state.caseTimezone} (${getCaseTzLabel()}) | Skew: ${state.clockSkewMin}m`;
+      document.getElementById('printTimestamp').textContent = `Generated: ${nowStr}`;
+      document.getElementById('printTz').textContent = tzStr;
+
+      // Attempt native print, and detect if blocked by sandboxed iframe
+      let printDialogOpened = false;
+      const onBeforePrint = () => { printDialogOpened = true; };
+      window.addEventListener('beforeprint', onBeforePrint, { once: true });
+
+      try {
+        window.print();
+      } catch (err) {
+        printDialogOpened = false;
+      }
+
+      // Fallback when running inside a sandboxed preview iframe that blocks window.print()
+      setTimeout(() => {
+        window.removeEventListener('beforeprint', onBeforePrint);
+        if (!printDialogOpened) {
+          const rows = getFiltered();
+          const reportRowsHtml = [];
+
+          for (let i = 0; i < rows.length; i++) {
+            const r = rows[i];
+            const currMs = getAdjustedMs(r);
+            const currText = String(r.action || '').trim();
+            const inlineBadges = [];
+
+            if (i > 0) {
+              const prev = rows[i - 1];
+              const prevMs = getAdjustedMs(prev);
+              const prevText = String(prev.action || '').trim();
+
+              // 1. DUPLICATE check
+              if (currMs === prevMs && currText.toLowerCase() === prevText.toLowerCase()) {
+                inlineBadges.push('[DUPLICATE]');
+              }
+
+              // 2. GAP check (> 10 minutes)
+              const diffMin = Math.abs(currMs - prevMs) / 60000;
+              if (diffMin > 10) {
+                const fromStr = formatHHMM(Math.min(prevMs, currMs));
+                const toStr = formatHHMM(Math.max(prevMs, currMs));
+                reportRowsHtml.push(`
+                  <tr class="gap-row">
+                    <td colspan="6">[GAP: ${Math.round(diffMin)} min - No events from ${fromStr} to ${toStr} - Possible log deletion]</td>
+                  </tr>
+                `);
+              }
+
+              // 3. CONTRADICTION check (within 5 mins)
+              if (diffMin <= 5) {
+                const pLower = prevText.toLowerCase();
+                const cLower = currText.toLowerCase();
+                if (
+                  ((pLower.includes('enters') || pLower.includes('entered')) && (cLower.includes('no badge') || cLower.includes('without badge') || cLower.includes('no swipe'))) ||
+                  ((cLower.includes('enters') || cLower.includes('entered')) && (pLower.includes('no badge') || pLower.includes('without badge') || pLower.includes('no swipe')))
+                ) {
+                  inlineBadges.push('[CONTRADICTION: CCTV vs Badge]');
+                }
+              }
+            }
+
+            // Escalate Severity to CRITICAL if action/raw contains FAILED / BRUTE / PRIVILEGE / DELETED / DATA THEFT
+            const checkUpper = `${r.action || ''} ${JSON.stringify(r.raw || {})}`.toUpperCase();
+            const hasCriticalKeyword =
+              checkUpper.includes('FAILED') ||
+              checkUpper.includes('BRUTE') ||
+              checkUpper.includes('PRIVILEGE') ||
+              checkUpper.includes('DELETED') ||
+              checkUpper.includes('DATA THEFT');
+            const displaySeverity = hasCriticalKeyword ? 'CRITICAL' : r.severity;
+            const isCritRow =
+              r.isAnomaly ||
+              normalizeSeverityCategory(displaySeverity) === 'CRITICAL' ||
+              inlineBadges.length > 0;
+
+            const findingsSuffix = [
+              ...inlineBadges,
+              ...(r.isAnomaly ? [`[ANOMALY: ${r.anomalyReasons.join('; ')}]`] : []),
+            ].join(' ');
+
+            reportRowsHtml.push(`
+              <tr class="${isCritRow ? 'crit' : ''}">
+                <td>${formatCaseTz24(currMs)}</td>
+                <td>${r.id}</td>
+                <td>${r.source}</td>
+                <td>${displaySeverity}</td>
+                <td>${r.actor} (${r.origin})</td>
+                <td>${r.action}${findingsSuffix ? ` — <strong>${findingsSuffix}</strong>` : ''}</td>
+              </tr>
+            `);
+          }
+
+          const reportHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>ChronoTrace Forensic Report</title>
+  <style>
+    body { font-family: Arial, sans-serif; color: #0f172a; padding: 32px; line-height: 1.5; }
+    .header { display: flex; justify-content: space-between; border-bottom: 2px solid #0f172a; padding-bottom: 16px; margin-bottom: 20px; }
+    .badge { color: #be123c; border: 1px solid #be123c; padding: 4px 8px; font-weight: bold; font-size: 11px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 12px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px; text-align: left; }
+    th { background: #f1f5f9; }
+    .crit { background: #fff1f2; color: #be123c; font-weight: bold; }
+    .gap-row td { background: #fef3c7; color: #92400e; font-weight: bold; text-align: center; }
+  </style>
+</head>
+<body onload="window.print()">
+  <div class="header">
+    <div>
+      <h1 style="margin:0;">ChronoTrace — Forensic Timeline Report</h1>
+      <p style="margin:4px 0 0;">HACKDAY 2.0 • Challenge ID: FOR02</p>
+    </div>
+    <div style="text-align:right; font-size:12px;">
+      <span class="badge">SIMULATION / SYNTHETIC DATA ONLY</span>
+      <div style="margin-top:8px;">Generated: ${nowStr}</div>
+      <div>${tzStr}</div>
+    </div>
+  </div>
+  <p><strong>Total Events Shown:</strong> ${rows.length} | <strong>Sources:</strong> ${state.uploadedFiles.map(f => f.name).join(', ') || 'None'}</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Timestamp</th>
+        <th>ID</th>
+        <th>Source</th>
+        <th>Severity</th>
+        <th>Actor / Origin</th>
+        <th>Action & Findings</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${reportRowsHtml.join('')}
+    </tbody>
+  </table>
+</body>
+</html>`;
+          downloadFile('chronotrace-printable-report.html', reportHtml, 'text/html');
+          showStatus('Preview sandbox blocked direct printing — downloaded printable report (open it and press Ctrl+P / Cmd+P to save as PDF).');
+        }
+      }, 300);
+    });
+
+    document.getElementById('btnReset').addEventListener('click', () => {
+      state.events = [];
+      state.uploadedFiles = [];
+      state.query = '';
+      state.source = 'ALL';
+      state.severity = 'ALL';
+      state.sortOrder = 'ASC';
+      state.criticalOnly = false;
+      state.anomalyOnly = false;
+      state.clockSkewMin = 0;
+      state.caseTimezone = 'Asia/Kolkata';
+      state.tz = 'IST';
+      document.getElementById('caseTimezoneSelect').value = 'Asia/Kolkata';
+      document.getElementById('searchInput').value = '';
+      document.getElementById('btnSortOrder').textContent = '↑ Oldest First (ASC)';
+      document.getElementById('criticalOnlyCheckbox').checked = false;
+      document.getElementById('anomalyOnlyCheckbox').checked = false;
+      document.getElementById('skewSlider').value = 0;
+      document.getElementById('skewValue').textContent = '0m';
+      document.querySelectorAll('.tz-btn').forEach(b => {
+        const active = b.dataset.tz === 'IST';
+        b.className = active
+          ? 'tz-btn flex-1 py-1.5 text-xs font-mono font-semibold rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 cursor-pointer'
+          : 'tz-btn flex-1 py-1.5 text-xs font-mono font-semibold rounded-lg text-slate-400 cursor-pointer';
+      });
+      render();
+      showStatus('App reset cleanly for the next case.');
+    });
+
+    document.getElementById('btnCloseInspector').addEventListener('click', closeInspector);
+    document.getElementById('inspectorBackdrop').addEventListener('click', closeInspector);
+
+    document.querySelectorAll('.tz-btn').forEach(b => {
+      const active = b.dataset.tz === state.tz;
+      b.className = active
+        ? 'tz-btn flex-1 py-1.5 text-xs font-mono font-semibold rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 cursor-pointer'
+        : 'tz-btn flex-1 py-1.5 text-xs font-mono font-semibold rounded-lg text-slate-400 cursor-pointer';
+    });
+    render();
+  </script>
+</body>
+</html>
